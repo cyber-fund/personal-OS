@@ -2,11 +2,18 @@
 /**
  * Slack MCP Server — read channels/threads and post messages via the Slack Web API.
  *
- * Auth: bot token in macOS Keychain (cybos.slack / SLACK_BOT_TOKEN, xoxb-...).
- *   - read + post use the bot token (the bot must be invited to channels it reads/posts in).
- *   - search_messages needs a user token (cybos.slack / SLACK_USER_TOKEN, xoxp-...).
+ * Auth: two tokens in macOS Keychain (cybos.slack), either of which works:
+ *   - SLACK_USER_TOKEN (xoxp-...) — preferred. Reads/posts as you, sees every
+ *     channel & DM you belong to (no bot-invite needed), and enables search.
+ *   - SLACK_BOT_TOKEN (xoxb-...) — fallback for read + post. The bot must be
+ *     invited to any channel it reads or posts in.
  *
- * Bot token scopes needed: channels:read, groups:read, channels:history,
+ * read/post/resolve prefer the user token and fall back to the bot token.
+ * search_messages requires the user token (bots cannot call search.messages).
+ *
+ * User token scopes: channels:read, groups:read, channels:history,
+ * groups:history, users:read, chat:write, search:read.
+ * Bot token scopes: channels:read, groups:read, channels:history,
  * groups:history, users:read, chat:write.
  */
 
@@ -34,8 +41,14 @@ function getUserToken(): string | null {
   return getSecretUngated("slack", "SLACK_USER_TOKEN", "mcp");
 }
 
+// Prefer the user token (broader read access, no bot-invite needed); fall back to the bot token.
+function getReadWriteToken(): string | null {
+  return getUserToken() ?? getBotToken();
+}
+
 const MISSING_TOKEN_MSG =
-  "No Slack bot token configured. Store it with:\n" +
+  "No Slack token configured. Store a user token (preferred) or a bot token:\n" +
+  "  security add-generic-password -s cybos.slack -a SLACK_USER_TOKEN -w 'xoxp-...' -U\n" +
   "  security add-generic-password -s cybos.slack -a SLACK_BOT_TOKEN -w 'xoxb-...' -U";
 
 async function slackGet(token: string, method: string, params: Record<string, string>): Promise<any> {
@@ -145,7 +158,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
-  const token = getBotToken();
+  const token = getReadWriteToken();
 
   if (name === "search_messages") {
     const userToken = getUserToken();
