@@ -36,6 +36,7 @@ Multi-session work lives under `private/projects/<slug>/`. Scaffold one with `/c
 ## Rules
 
 - All personal data stays in `private/` — nothing shared or uploaded without explicit permission.
+- **Claude cannot access the Keychain.** All secrets (API keys, OAuth tokens, session strings) live in the macOS Keychain and are read only by the connectors via the gatekeeper (with optional Touch ID). `settings.json` deny rules block Claude from running `security` commands, so never try to read, write, or `security find-generic-password` a secret — call the connector instead. If a task needs a missing secret, ask the user to store it via the setup wizard.
 - When writing on the user's behalf, apply the tone-of-voice profile.
 - **Keep project state current**: update `status.md` (especially its `## Summary`) as work moves, and append to `decisions.md` whenever a real decision is made. This running record is what feeds `INDEX.md` and makes project work summarizable for insights.
 - Keep `GTD.md` updated.
