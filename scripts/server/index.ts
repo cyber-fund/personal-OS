@@ -402,9 +402,13 @@ const SETUP_HTML = `<!DOCTYPE html>
   <div class="step" id="step-2">
     <div class="section">
       <h2>Custom Connectors</h2>
-      <p style="color:#888; margin-bottom:16px">These require API keys or local setup</p>
+      <p style="color:#888; margin-bottom:12px">These require API keys or local setup</p>
+      <div class="hint" style="border-left-color:#4ade80">
+        <strong>All connectors are optional.</strong> Set up only the ones you need now — leave the rest blank and click Next. You can add any of them later by re-running setup (<code>/exit</code>, then start a new session, or run <code>bun scripts/server/index.ts</code> and open <code>/setup</code>). Nothing here is required to finish setup.
+      </div>
 
       <h3 style="margin-top:16px; color:#fff">Telegram</h3>
+      <p style="color:#888; font-size:13px; margin-bottom:8px">Optional. Reads messages and saves drafts via the Telegram MTProto client.</p>
       <label>API ID <a href="https://my.telegram.org/apps" target="_blank" style="color:#4a9eff">(get it here)</a></label>
       <input id="tg_api_id" placeholder="12345678">
       <label>API Hash</label>
@@ -417,7 +421,7 @@ const SETUP_HTML = `<!DOCTYPE html>
       <p style="color:#666; font-size:12px; margin-top:4px">Open Granola app → Settings → API → Create new key.</p>
 
       <h3 style="margin-top:24px; color:#fff">Google Workspace (Gmail + Calendar + Docs/Sheets/Slides)</h3>
-      <p style="color:#888; font-size:13px; margin-bottom:8px">Reads/drafts emails, reads + creates calendar events (writes need your approval), and reads Google Docs, Sheets, and Slides. Requires a Google Cloud project.</p>
+      <p style="color:#888; font-size:13px; margin-bottom:8px">Optional. Reads/drafts emails, reads + creates calendar events (writes need your approval), and reads Google Docs, Sheets, and Slides. Requires a Google Cloud project.</p>
       <div class="hint">
         <strong>Setup:</strong> Go to <a href="https://console.cloud.google.com/apis/credentials" target="_blank" style="color:#cfe6ff">Google Cloud Console</a> → Create OAuth 2.0 Client ID (<strong>Web application</strong> type). Add <code>http://localhost:3847/api/gmail/callback</code> as an authorized redirect URI.<br><br>
         <strong>Enable all five APIs</strong> in the API Library (this connector needs them all — auth will fail to grant the scopes otherwise):
@@ -439,7 +443,7 @@ const SETUP_HTML = `<!DOCTYPE html>
       <p style="color:#666; font-size:12px; margin-top:4px">After entering Client ID and Secret, click "Authorize Gmail" to complete the OAuth flow.</p>
 
       <h3 style="margin-top:24px; color:#fff">Twitter</h3>
-      <p style="color:#888; font-size:13px; margin-bottom:8px">Reads your home timeline (tweets from accounts you follow). Requires browser cookies.</p>
+      <p style="color:#888; font-size:13px; margin-bottom:8px">Optional. Reads your home timeline (tweets from accounts you follow). Requires browser cookies.</p>
       <div class="hint">
         <strong>How to get cookies:</strong> Open <a href="https://x.com" target="_blank" style="color:#cfe6ff">x.com</a> in your browser → DevTools (F12) → Application tab → Cookies → <code>https://x.com</code>. Copy the values of <code>auth_token</code> and <code>ct0</code>.
       </div>
@@ -450,16 +454,21 @@ const SETUP_HTML = `<!DOCTYPE html>
       <p style="color:#666; font-size:12px; margin-top:4px">Stored in macOS Keychain, never in plaintext. Use a dedicated Twitter account — not your main one.</p>
 
       <h3 style="margin-top:24px; color:#fff">Slack</h3>
-      <p style="color:#888; font-size:13px; margin-bottom:8px">Optional. Reads channels, messages, and threads, and posts messages. Requires a Slack app with a bot token.</p>
+      <p style="color:#888; font-size:13px; margin-bottom:8px">Optional. Reads channels, messages, and threads, posts messages, and searches. Uses a user token — reads/posts as you and sees every channel &amp; DM you're in.</p>
       <div class="hint">
-        <strong>Setup:</strong> Go to <a href="https://api.slack.com/apps" target="_blank" style="color:#cfe6ff">api.slack.com/apps</a> → Create New App → From scratch → pick your workspace. Under <strong>OAuth &amp; Permissions</strong>, add these Bot Token scopes: <code>channels:read</code>, <code>groups:read</code>, <code>channels:history</code>, <code>groups:history</code>, <code>chat:write</code>, <code>users:read</code>. Then click <strong>Install to Workspace</strong> and copy the <code>xoxb-</code> token.<br><br>
-        The bot must be invited to any channel it reads or posts in (<code>/invite @your-app</code>).<br><br>
-        <strong>Search (optional):</strong> message search needs a <strong>user</strong> token. Add a <code>search:read</code> User Token scope, reinstall, and paste the <code>xoxp-</code> token below.
+        <strong>Setup:</strong> Go to <a href="https://api.slack.com/apps" target="_blank" style="color:#cfe6ff">api.slack.com/apps</a> → Create New App → From scratch → pick your workspace. Under <strong>OAuth &amp; Permissions</strong>, add these <strong>User Token</strong> scopes: <code>channels:read</code>, <code>groups:read</code>, <code>channels:history</code>, <code>groups:history</code>, <code>users:read</code>, <code>chat:write</code>, <code>search:read</code>. Then click <strong>Install to Workspace</strong> and copy the <code>xoxp-</code> token.
       </div>
-      <label>Bot Token (xoxb-…)</label>
-      <input id="slack_bot_token" placeholder="xoxb-..." type="password">
-      <label>User Token (xoxp-…) — optional, enables search</label>
+      <label>User Token (xoxp-…)</label>
       <input id="slack_user_token" placeholder="xoxp-..." type="password">
+      <p style="color:#666; font-size:12px; margin-top:4px">Stored in macOS Keychain, never in plaintext.</p>
+
+      <h3 style="margin-top:24px; color:#fff">Asana</h3>
+      <p style="color:#888; font-size:13px; margin-bottom:8px">Optional. Reads projects and tasks, sets fields, and comments. Requires a personal access token.</p>
+      <div class="hint">
+        <strong>Setup:</strong> Go to <a href="https://app.asana.com/0/my-apps" target="_blank" style="color:#cfe6ff">app.asana.com/0/my-apps</a> → <strong>Create new token</strong> under Personal access tokens. Copy the token (shown once).
+      </div>
+      <label>Personal Access Token</label>
+      <input id="asana_token" placeholder="1/1234567890:abc..." type="password">
       <p style="color:#666; font-size:12px; margin-top:4px">Stored in macOS Keychain, never in plaintext.</p>
     </div>
 
@@ -639,15 +648,16 @@ const SETUP_HTML = `<!DOCTYPE html>
         body: JSON.stringify({ connector: 'twitter', key: 'TWITTER_CT0', value: twCt0 }) });
     }
 
-    const slackBotToken = document.getElementById('slack_bot_token').value.trim();
     const slackUserToken = document.getElementById('slack_user_token').value.trim();
-    if (slackBotToken) {
-      await fetch('/api/secrets', { method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ connector: 'slack', key: 'SLACK_BOT_TOKEN', value: slackBotToken }) });
-    }
     if (slackUserToken) {
       await fetch('/api/secrets', { method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ connector: 'slack', key: 'SLACK_USER_TOKEN', value: slackUserToken }) });
+    }
+
+    const asanaToken = document.getElementById('asana_token').value.trim();
+    if (asanaToken) {
+      await fetch('/api/secrets', { method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ connector: 'asana', key: 'ASANA_TOKEN', value: asanaToken }) });
     }
 
     const gmailEnabled = !!(gmailClientId && gmailClientSecret && gmailAuthorized);
@@ -659,7 +669,8 @@ const SETUP_HTML = `<!DOCTYPE html>
           twitter: { enabled: !!(twAuthToken && twCt0), version: '2.0.0' },
           gmail: { enabled: gmailEnabled, version: '1.0.0' },
           granola: { enabled: !!granolaKey, version: '3.0.0' },
-          slack: { enabled: !!slackBotToken, version: '1.0.0' }
+          slack: { enabled: !!slackUserToken, version: '1.0.0' },
+          asana: { enabled: !!asanaToken, version: '1.0.0' }
         },
         builtin_mcps: {
           typefully: { required: true, connected: false },
@@ -780,8 +791,8 @@ const SETUP_HTML = `<!DOCTYPE html>
     const gmail = gmailAuthorized ? 'Authorized (Gmail + Calendar + Docs/Sheets/Slides)' : (document.getElementById('gmail_client_id').value ? 'Credentials set (not authorized)' : 'Not configured');
     const tw = (document.getElementById('twitter_auth_token').value && document.getElementById('twitter_ct0').value) ? 'Cookies set' : 'Not configured';
     const granola = document.getElementById('granola_api_key').value ? 'API key set' : 'Not configured';
-    const slackBot = document.getElementById('slack_bot_token').value;
-    const slack = slackBot ? (document.getElementById('slack_user_token').value ? 'Bot + user token set' : 'Bot token set') : 'Not configured';
+    const slack = document.getElementById('slack_user_token').value ? 'User token set' : 'Not configured';
+    const asana = document.getElementById('asana_token').value ? 'Token set' : 'Not configured';
 
     document.getElementById('review-summary').innerHTML =
       '<p><strong>Vault:</strong> ' + vault + '</p>' +
@@ -790,6 +801,7 @@ const SETUP_HTML = `<!DOCTYPE html>
       '<p><strong>Twitter:</strong> ' + tw + '</p>' +
       '<p><strong>Granola:</strong> ' + granola + '</p>' +
       '<p><strong>Slack:</strong> ' + slack + '</p>' +
+      '<p><strong>Asana:</strong> ' + asana + '</p>' +
       '<p style="color:#888; margin-top:12px">After setup, connect Typefully via <code>/mcp</code> in Claude Code.</p>';
   }
 
