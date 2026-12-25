@@ -39,6 +39,12 @@ function ensureDependencies(): void {
   console.log("");
 }
 
+/** PIDs get reused (e.g. after a reboot), so make sure this one is our server. */
+function isSetupServer(pid: number): boolean {
+  const ps = spawnSync("ps", ["-p", String(pid), "-o", "command="], { stdio: "pipe" });
+  return ps.stdout?.toString().includes("scripts/server/index.ts") ?? false;
+}
+
 const isCheck = process.argv.includes("--check");
 
 if (isCheck) {
@@ -56,7 +62,7 @@ if (isCheck) {
   if (existsSync(pidFile)) {
     try {
       const oldPid = parseInt(readFileSync(pidFile, "utf-8").trim());
-      process.kill(oldPid, "SIGTERM");
+      if (isSetupServer(oldPid)) process.kill(oldPid, "SIGTERM");
     } catch {}
     unlinkSync(pidFile);
   }
