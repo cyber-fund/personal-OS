@@ -12,9 +12,10 @@ Pull latest updates from the personal-OS repository.
 3. If changes exist:
    a. Ask user for approval
    b. `git pull origin main`
-   c. Run `bun scripts/generate-mcp-config.ts` to regenerate `.mcp.json`
-   d. Check for new required secrets in updated `connector.json` files
-   e. If new secrets required: report which connectors need configuration
+   c. Run `bun install` in case dependencies changed
+   d. Run `bun scripts/generate-mcp-config.ts` to regenerate `.mcp.json`
+   e. Check for new required secrets in updated `connector.json` files
+   f. If new secrets required: report which connectors need configuration
 4. Report update summary
 
 ## Safety

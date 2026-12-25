@@ -129,7 +129,7 @@ Your personal data and secrets live **outside** this repo by design — so the c
 | **Twitter** | Read the Following timeline, track accounts | Keychain (auth_token + ct0 cookies) |
 | **Granola** | Extract meeting transcripts + summaries. Two modes: **API** (paid key) or **scrape** (no key — reads the local Granola cache; ⚠ unstable, may break on Granola updates) | Keychain (API key) for API mode; none for scrape |
 | **Asana** | Read projects/tasks, set fields, comment | Keychain (access token) |
-| **Slack** | Read channels/threads, post messages (approval-gated); search needs a user token | Keychain (bot token; optional user token) |
+| **Slack** | Read channels/threads, post messages (approval-gated); search needs the user token | Keychain (user token preferred; bot token also works) |
 
 > The Google connector's directory is still `connectors/gmail/` and its MCP name is `cybos-gmail` (kept for compatibility), but it now covers all of Google Workspace. Expanding Docs/Sheets/Slides + calendar write broadened the OAuth scopes — if you connected Gmail before this change, **re-run the OAuth flow** so your refresh token carries the new scopes.
 
@@ -180,7 +180,15 @@ Or manually:
 
 ```bash
 git pull origin main
+bun install
 bun scripts/generate-mcp-config.ts
+```
+
+## Development
+
+```bash
+bun test            # uses a temporary home folder, never your real vault
+bun run typecheck
 ```
 
 ## Requirements

@@ -1,10 +1,10 @@
 {
   "name": "slack",
-  "description": "Slack connector (Web API): read channels/threads and post messages. Read uses a bot token; search needs a user token.",
+  "description": "Slack connector (Web API): read channels/threads and post messages. Needs a user token (preferred) or a bot token; search needs the user token.",
   "version": "1.0.0",
   "secrets": [
-    { "key": "SLACK_BOT_TOKEN", "required": true, "description": "Slack bot token (xoxb-...). Scopes: channels:read, groups:read, channels:history, groups:history, users:read, chat:write.", "setup_url": "https://api.slack.com/apps" },
-    { "key": "SLACK_USER_TOKEN", "required": false, "description": "Slack user token (xoxp-...) — only needed for search_messages (search:read)." }
+    { "key": "SLACK_USER_TOKEN", "required": false, "description": "Slack user token (xoxp-...), preferred: reads and posts as you, and enables search_messages. Scopes: channels:read, groups:read, channels:history, groups:history, users:read, chat:write, search:read.", "setup_url": "https://api.slack.com/apps" },
+    { "key": "SLACK_BOT_TOKEN", "required": false, "description": "Slack bot token (xoxb-...), used only when there is no user token. The bot must be invited to each channel. Same scopes, without search:read." }
   ],
   "tools": [
     { "name": "list_channels", "description": "List channels the bot can see" },
