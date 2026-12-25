@@ -9,7 +9,9 @@
     "collect": "bun scripts/collect.ts",
     "generate-mcp": "bun scripts/generate-mcp-config.ts",
     "server": "bun scripts/server/index.ts",
-    "build:touch-id": "bash connectors/_shared/touch-id/build.sh"
+    "build:touch-id": "bash connectors/_shared/touch-id/build.sh",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",

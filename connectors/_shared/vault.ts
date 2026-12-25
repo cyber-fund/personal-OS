@@ -39,10 +39,17 @@ export function isSetupComplete(): boolean {
   return config?.setup_complete === true;
 }
 
+/**
+ * Expand a leading "~". Only the leading one: iCloud Drive folders contain "~"
+ * themselves (e.g. "Mobile Documents/com~apple~CloudDocs").
+ */
+export function expandHome(path: string): string {
+  return path.replace(/^~(?=\/|$)/, () => HOME);
+}
+
 export function getVaultPath(): string {
   const config = getConfig();
-  const raw = config?.vault?.path ?? "~/personal-OS-vault";
-  return raw.replace("~", HOME);
+  return expandHome(config?.vault?.path ?? "~/personal-OS-vault");
 }
 
 export function resolveVaultPath(...segments: string[]): string {
@@ -113,8 +120,10 @@ export function formatYY(date: Date = new Date()): string {
   return String(date.getFullYear()).slice(-2);
 }
 
+/** Local calendar date, so it agrees with formatMMDD / formatTime near midnight. */
 export function formatISO(date: Date = new Date()): string {
-  return date.toISOString().slice(0, 10);
+  const mmdd = formatMMDD(date);
+  return `${date.getFullYear()}-${mmdd.slice(0, 2)}-${mmdd.slice(2)}`;
 }
 
 export function formatTime(date: Date = new Date()): string {
