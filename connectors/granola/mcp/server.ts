@@ -137,6 +137,30 @@ interface SavedCall {
   attendees: string[];
 }
 
+/**
+ * Folder for a call. Two meetings can share a date and title ("Standup"), and a
+ * title without Latin/Cyrillic characters has an empty slug, so a taken folder
+ * only means "already saved" if it holds the same meeting ID.
+ */
+function resolveCallDir(
+  outputBase: string,
+  dateStr: string,
+  title: string,
+  id: string
+): { dirName: string; alreadySaved: boolean } {
+  const baseName = `${dateStr}_${nameToSlug(title) || "untitled"}`;
+  for (const dirName of [baseName, `${baseName}-${nameToSlug(id)}`]) {
+    if (!existsSync(join(outputBase, dirName))) return { dirName, alreadySaved: false };
+    try {
+      const meta = JSON.parse(readFileSync(join(outputBase, dirName, "metadata.json"), "utf-8"));
+      if (meta.id === id) return { dirName, alreadySaved: true };
+    } catch {
+      // unreadable metadata — treat the folder as taken by another meeting
+    }
+  }
+  return { dirName: baseName, alreadySaved: true };
+}
+
 function updateIndex(outputBase: string, newCalls: SavedCall[]): void {
   const indexPath = join(outputBase, "INDEX.md");
   const existing: string[] = [];
@@ -211,11 +235,10 @@ if (process.argv.includes("--collect")) {
       try {
         const detail = await getNoteUnified(note.id, true);
         const dateStr = formatDate(detail.created_at);
-        const slug = nameToSlug(detail.title);
-        const dirName = `${dateStr}_${slug}`;
+        const { dirName, alreadySaved } = resolveCallDir(outputBase, dateStr, detail.title, detail.id);
         const callDir = join(outputBase, dirName);
 
-        if (existsSync(callDir)) continue;
+        if (alreadySaved) continue;
         mkdirSync(callDir, { recursive: true });
 
         const attendeeList = (detail.people ?? [])
@@ -272,8 +295,8 @@ if (process.argv.includes("--collect")) {
     console.log(`Granola: ${savedCalls.length} new calls saved (${notes.length} total)`);
     console.log(`${savedCalls.length} calls extracted`);
   } catch (e: any) {
-    console.log(`Granola error: ${e.message}`);
-    console.log("0 calls extracted");
+    console.error(`Granola error: ${e.message}`);
+    process.exit(1);
   }
   process.exit(0);
 }
@@ -447,11 +470,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       ensureVaultDir("private", "context", "calls");
 
       const dateStr = formatDate(date);
-      const slug = nameToSlug(title);
-      const dirName = `${dateStr}_${slug}`;
+      const { dirName, alreadySaved } = resolveCallDir(outputBase, dateStr, title, id);
       const callDir = join(outputBase, dirName);
 
-      if (existsSync(callDir)) {
+      if (alreadySaved) {
         return {
           content: [
             { type: "text", text: `Already saved: ${title} (${dateStr})` },
