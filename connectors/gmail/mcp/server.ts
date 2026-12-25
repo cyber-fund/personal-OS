@@ -14,7 +14,8 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { existsSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
+import { join } from "path";
 import {
   resolveVaultPath,
   ensureVaultDir,
@@ -28,11 +29,14 @@ import {
 import { appendToInbox } from "../../shared/inbox";
 import { getSecretUngated } from "../../_shared/keychain-gate";
 import {
+  buildRawMessage,
+  extractBody as extractPayloadBody,
   extractDocText,
   extractSheetText,
   extractSlidesText,
   buildCalendarEventBody,
   type CalendarEventArgs,
+  type GmailPart,
 } from "./google";
 
 // --- Constants ---
@@ -58,16 +62,7 @@ interface GmailMessage {
   threadId: string;
   snippet: string;
   labelIds?: string[];
-  payload?: {
-    headers: Array<{ name: string; value: string }>;
-    mimeType?: string;
-    body?: { data?: string; size?: number };
-    parts?: Array<{
-      mimeType?: string;
-      body?: { data?: string; size?: number };
-      parts?: Array<{ mimeType?: string; body?: { data?: string } }>;
-    }>;
-  };
+  payload?: GmailPart & { headers: Array<{ name: string; value: string }> };
   internalDate?: string;
 }
 
@@ -177,17 +172,33 @@ async function getMessage(creds: Credentials, messageId: string): Promise<GmailM
   return gmailFetch(creds, `/messages/${messageId}?format=full`);
 }
 
+/**
+ * Headers that make a draft a real reply. threadId only groups it in *your*
+ * mailbox; the recipient's mail client threads by In-Reply-To / References.
+ */
+async function getReplyHeaders(
+  creds: Credentials,
+  threadId: string
+): Promise<{ inReplyTo?: string; references?: string }> {
+  try {
+    const thread = await gmailFetch(creds, `/threads/${threadId}?format=metadata`);
+    const last = (thread.messages as GmailMessage[] | undefined)
+      ?.filter((m) => !m.labelIds?.includes("DRAFT"))
+      .pop();
+    if (!last) return {};
+    return {
+      inReplyTo: getHeader(last, "Message-ID") || undefined,
+      references: getHeader(last, "References") || undefined,
+    };
+  } catch {
+    return {}; // still save the draft, just without the threading headers
+  }
+}
+
 async function createDraft(creds: Credentials, to: string, subject: string, body: string, threadId?: string): Promise<string> {
   // Build RFC 2822 message
-  const headers = [
-    `To: ${to}`,
-    `Subject: ${subject}`,
-    `Content-Type: text/plain; charset="UTF-8"`,
-    "",
-    body,
-  ].join("\r\n");
-
-  const encoded = Buffer.from(headers).toString("base64url");
+  const reply = threadId ? await getReplyHeaders(creds, threadId) : {};
+  const encoded = Buffer.from(buildRawMessage({ to, subject, body, ...reply })).toString("base64url");
 
   const draftBody: any = {
     message: { raw: encoded },
@@ -316,57 +327,8 @@ function getHeader(msg: GmailMessage, name: string): string {
   return msg.payload?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "";
 }
 
-function decodeBase64Url(data: string): string {
-  return Buffer.from(data, "base64url").toString("utf-8");
-}
-
 function extractBody(msg: GmailMessage): string {
-  const payload = msg.payload;
-  if (!payload) return "";
-
-  // Simple message with body directly
-  if (payload.body?.data) {
-    return decodeBase64Url(payload.body.data);
-  }
-
-  // Multipart message — prefer text/plain, fall back to text/html
-  if (payload.parts) {
-    // Check top-level parts
-    const textPart = payload.parts.find((p) => p.mimeType === "text/plain");
-    if (textPart?.body?.data) return decodeBase64Url(textPart.body.data);
-
-    const htmlPart = payload.parts.find((p) => p.mimeType === "text/html");
-    if (htmlPart?.body?.data) return stripHtml(decodeBase64Url(htmlPart.body.data));
-
-    // Nested multipart (e.g. multipart/alternative inside multipart/mixed)
-    for (const part of payload.parts) {
-      if (part.parts) {
-        const nestedText = part.parts.find((p) => p.mimeType === "text/plain");
-        if (nestedText?.body?.data) return decodeBase64Url(nestedText.body.data);
-
-        const nestedHtml = part.parts.find((p) => p.mimeType === "text/html");
-        if (nestedHtml?.body?.data) return stripHtml(decodeBase64Url(nestedHtml.body.data));
-      }
-    }
-  }
-
-  return msg.snippet ?? "";
-}
-
-function stripHtml(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/p>/gi, "\n\n")
-    .replace(/<\/div>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return extractPayloadBody(msg.payload) ?? msg.snippet ?? "";
 }
 
 function formatMessageDate(msg: GmailMessage): string {
@@ -446,19 +408,27 @@ function saveEmailToVault(msg: GmailMessage): void {
 
   ensureVaultDir("private", "context", "emails", domain, local);
 
-  const filename = `${datePrefix}_${slug}.md`;
-  const filePath = resolveVaultPath("private", "context", "emails", domain, local, filename);
+  const dir = resolveVaultPath("private", "context", "emails", domain, local);
+  const baseName = `${datePrefix}_${slug || "no-subject"}`;
+  const isThisEmail = (path: string) =>
+    readFileSync(path, "utf-8").includes(`\nmessage_id: ${msg.id}\n`);
 
-  // Skip if already exists
-  if (existsSync(filePath)) return;
+  // The same sender often sends several emails with one subject on one day (any
+  // reply thread), so a taken filename only means "already saved" if the ID matches.
+  let filePath = join(dir, `${baseName}.md`);
+  if (existsSync(filePath)) {
+    if (isThisEmail(filePath)) return;
+    filePath = join(dir, `${baseName}_${msg.id}.md`);
+    if (existsSync(filePath)) return;
+  }
 
   const content = `---
 date: ${datePrefix}
 type: email
-from: ${email}
-from_name: ${senderName}
-to: ${to}
-subject: ${subject}
+from: ${JSON.stringify(email)}
+from_name: ${JSON.stringify(senderName)}
+to: ${JSON.stringify(to)}
+subject: ${JSON.stringify(subject)}
 message_id: ${msg.id}
 synced_at: ${new Date().toISOString()}
 ---
@@ -523,8 +493,9 @@ async function syncEmails(creds: Credentials, days: number = SYNC_DAYS_DEFAULT, 
     appendToInbox("Email", inboxEntries.join("\n"));
   }
 
-  // Update sync state — keep only last 500 IDs
-  const idsArray = Array.from(syncedIds).slice(-500);
+  // Update sync state. Keep the IDs still inside the sync window: a fixed-size
+  // cap would forget some of them on busy inboxes and sync those emails again.
+  const idsArray = messageRefs.map((ref) => ref.id).filter((id) => syncedIds.has(id));
   writeSyncState(
     { lastSync: new Date().toISOString(), syncedIds: idsArray },
     "private", "context", "emails"
@@ -552,8 +523,8 @@ if (process.argv.includes("--collect")) {
       console.log(`${result.synced} emails synced`);
     }
   } catch (e: any) {
-    console.log(`Gmail error: ${e.message}`);
-    console.log("0 emails synced");
+    console.error(`Gmail error: ${e.message}`);
+    process.exit(1);
   }
   process.exit(0);
 }
