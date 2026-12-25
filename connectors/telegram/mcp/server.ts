@@ -21,7 +21,8 @@ import {
   getUnreadDialogs,
   searchDialogs,
   getDialogList,
-  matchDialogFromList,
+  findTrackedDialog,
+  isExactMatch,
   resolveEntity,
   getMessages,
   getMessagesSince,
@@ -29,8 +30,13 @@ import {
   listFolders,
   listFolderChats,
   type DialogInfo,
+  type MessageInfo,
 } from "../core/dialogs";
-import { saveConversation, listTrackedConversations } from "../core/conversation";
+import {
+  saveConversation,
+  listTrackedConversations,
+  getLastSavedMessageId,
+} from "../core/conversation";
 
 // --- Collect mode ---
 // Only updates conversations that have already been synced (have a vault file).
@@ -53,6 +59,7 @@ async function runCollect(): Promise<void> {
   let synced = 0;
   let totalNew = 0;
   let skipped = 0;
+  let exitCode = 0;
 
   try {
     await connectAuthenticated(client);
@@ -61,16 +68,16 @@ async function runCollect(): Promise<void> {
     const allDialogs = await getDialogList(client, 200);
 
     for (const t of tracked) {
-      const query = t.username ? `@${t.username}` : t.title;
-      let match = matchDialogFromList(allDialogs, query);
+      let match = findTrackedDialog(allDialogs, t);
 
       // Fallback: resolve by peer ID (works for groups without usernames)
       if (!match && t.peerId) {
         match = await resolveEntity(client, { username: null, title: t.peerId });
       }
 
-      // Fallback: resolve by username or title
-      if (!match) {
+      // Fallback: resolve by username. Never by title — Telegram would look it up
+      // as a username and could return an unrelated public account.
+      if (!match && t.username) {
         match = await resolveEntity(client, { username: t.username, title: t.title });
       }
 
@@ -92,10 +99,11 @@ async function runCollect(): Promise<void> {
     console.log(`${synced} dialogs synced (${skipped} skipped), ${totalNew} new messages`);
   } catch (err: any) {
     console.error("Telegram collect failed:", err.message);
+    exitCode = 1;
   } finally {
     await client.disconnect();
   }
-  process.exit(0);
+  process.exit(exitCode);
 }
 
 if (process.argv.includes("--collect")) {
@@ -187,6 +195,24 @@ async function withClient<T>(fn: (client: Awaited<ReturnType<typeof createClient
   }
 }
 
+/**
+ * Save what was just read. Saving moves the file's "last message ID" forward, so
+ * if older messages are still unsaved, fetch those too — otherwise --collect
+ * would skip them for good.
+ */
+async function saveWithoutGaps(
+  client: Awaited<ReturnType<typeof createClient>>,
+  dialog: DialogInfo,
+  messages: MessageInfo[]
+): Promise<void> {
+  const lastSavedId = getLastSavedMessageId(dialog);
+  const mayHaveGap = lastSavedId > 0 && messages.length > 0 && messages[0].id > lastSavedId + 1;
+  saveConversation(
+    dialog,
+    mayHaveGap ? await getMessagesSince(client, dialog.entity, lastSavedId) : messages
+  );
+}
+
 function formatDialogSummary(dialog: DialogInfo): string {
   const tag = dialog.username ? `@${dialog.username}` : `#${dialog.id}`;
   return `**${dialog.title}** (${tag}) — ${dialog.unreadCount} unread`;
@@ -216,7 +242,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           for (const dialog of unread) {
             const limit = Math.min(dialog.unreadCount + 5, 30);
             const messages = await getMessages(client, dialog.entity, limit);
-            saveConversation(dialog, messages);
+            await saveWithoutGaps(client, dialog, messages);
 
             blocks.push(`## ${dialog.title}${dialog.username ? ` (@${dialog.username})` : ""}`);
             blocks.push(`Unread: ${dialog.unreadCount}`);
@@ -245,7 +271,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
           const dialog = matches[0];
           const messages = await getMessages(client, dialog.entity, limit);
-          saveConversation(dialog, messages);
+          await saveWithoutGaps(client, dialog, messages);
 
           const lines = [
             `## ${dialog.title}${dialog.username ? ` (@${dialog.username})` : ""}`,
@@ -298,6 +324,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             return { content: [{ type: "text", text: `No dialog found matching "${user}"` }] };
           }
           const dialog = matches[0];
+          if (matches.length > 1 && !isExactMatch(dialog, user)) {
+            const options = matches
+              .slice(0, 10)
+              .map((d) => `- ${d.title}${d.username ? ` (@${d.username})` : ""}`)
+              .join("\n");
+            return {
+              content: [{
+                type: "text",
+                text: `No draft saved: "${user}" matches several chats. Retry with the exact @username or full name:\n${options}`,
+              }],
+            };
+          }
           await saveDraft(client, dialog.entity, text);
           return {
             content: [{

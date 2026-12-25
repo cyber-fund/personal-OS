@@ -17,6 +17,7 @@ import {
 } from "../connectors/telegram/core/dialogs";
 import { saveConversation } from "../connectors/telegram/core/conversation";
 import { Api } from "telegram";
+import { returnBigInt } from "telegram/Helpers";
 
 const MESSAGES_PER_CHAT = 400;
 const DELAY_BETWEEN_CHATS_MS = 1000;
@@ -54,7 +55,7 @@ async function getFolderPeers(client: any, folderId: number): Promise<ResolvedCh
           title: [entity.firstName, entity.lastName].filter(Boolean).join(" ") || entity.username || "Unknown",
           type: "private",
           username: entity.username,
-          entity: new Api.InputPeerUser({ userId: entity.id, accessHash: entity.accessHash || BigInt(0) }),
+          entity: new Api.InputPeerUser({ userId: entity.id, accessHash: entity.accessHash ?? returnBigInt(0) }),
         });
       } else if (entity instanceof Api.Channel) {
         chats.push({
@@ -62,7 +63,7 @@ async function getFolderPeers(client: any, folderId: number): Promise<ResolvedCh
           title: entity.title || "Unknown",
           type: entity.megagroup ? "group" : "channel",
           username: entity.username,
-          entity: new Api.InputPeerChannel({ channelId: entity.id, accessHash: entity.accessHash || BigInt(0) }),
+          entity: new Api.InputPeerChannel({ channelId: entity.id, accessHash: entity.accessHash ?? returnBigInt(0) }),
         });
       } else if (entity instanceof Api.Chat) {
         chats.push({
@@ -99,7 +100,7 @@ async function main() {
     process.exit(1);
   }
 
-  const client = await createClient({ caller: "sync-folders", silent: true });
+  const client = await createClient({ caller: "collect", silent: true });
 
   try {
     await connectAuthenticated(client);
