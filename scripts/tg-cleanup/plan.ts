@@ -106,7 +106,9 @@ export async function runDryRun(
     if (opts.shouldStop()) {
       return { runId, plan: null, resumed, stopped: true };
     }
-    if (cachedById.has(c.chat_id)) continue;
+    // A cached count is only valid for the mode it was counted under (e.g. you
+    // lost admin rights since the interrupted run, so "all" became "mine").
+    if (cachedById.get(c.chat_id)?.mode === c.mode) continue;
 
     const stats = await countOldMessages(client, c, opts.cutoffEpoch);
     const entry: ChatPlan = { ...toChatPlan(c), ...stats };
@@ -115,10 +117,12 @@ export async function runDryRun(
     logChatLine(entry);
   }
 
-  // finalize
-  const chats = [...cachedById.values()].sort((a, b) =>
-    a.chat_id.localeCompare(b.chat_id)
-  );
+  // finalize — only chats that pass *this* run's filters. The cache may hold
+  // chats counted before an interruption under different --folder /
+  // --include-chat / --exclude-chat flags; those must never reach --apply.
+  const chats = classified
+    .map((c) => cachedById.get(c.chat_id)!)
+    .sort((a, b) => a.chat_id.localeCompare(b.chat_id));
   const created = new Date(state.created_at);
   const plan: Plan = {
     runId,
