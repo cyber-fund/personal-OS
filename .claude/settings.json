@@ -20,13 +20,17 @@
       "mcp__cybos-twitter__add_account",
       "mcp__cybos-twitter__remove_account",
       "mcp__cybos-twitter__list_accounts",
-      "mcp__cybos-granola__sync_calls",
-      "mcp__cybos-granola__list_calls",
-      "mcp__cybos-granola__read_call",
+      "mcp__cybos-twitter__read_my_posts",
+      "mcp__cybos-twitter__sync_my_posts",
+      "mcp__cybos-granola__list_meetings",
+      "mcp__cybos-granola__get_meeting",
+      "mcp__cybos-granola__save_call",
+      "mcp__cybos-granola__list_saved_calls",
       "mcp__cybos-gmail__list_emails",
       "mcp__cybos-gmail__read_email",
       "mcp__cybos-gmail__search_emails",
       "mcp__cybos-gmail__create_draft",
+      "mcp__cybos-gmail__list_calendar_events",
 
       "mcp__claude_ai_Gmail__*",
       "mcp__claude_ai_Google_Calendar__*",
@@ -47,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash scripts/bootstrap.sh"
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/bootstrap.sh\""
           }
         ]
       }
@@ -58,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun scripts/log-prompt.ts"
+            "command": "bun \"$CLAUDE_PROJECT_DIR/scripts/log-prompt.ts\""
           }
         ]
       }

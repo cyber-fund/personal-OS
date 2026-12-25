@@ -9,6 +9,9 @@
 
 set -e
 
+# Hooks run in Claude's current directory, which may not be the repo root
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
 # Ensure ~/.bun/bin is on PATH so subprocesses (Bun.spawn) can find bun
 export PATH="$HOME/.bun/bin:$PATH"
 

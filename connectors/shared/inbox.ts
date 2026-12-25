@@ -4,19 +4,21 @@
  * new/delta content into vault/content/inbox/YYYY-MM-DD.md.
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
 import { resolveVaultPath } from "../_shared/vault";
 
 export function getInboxPath(): string {
   const date = new Date().toISOString().slice(0, 10);
   const dir = resolveVaultPath("content", "inbox");
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true });
   return join(dir, `${date}.md`);
 }
 
 /**
- * Append a section to the daily inbox file.
+ * Append a section to the daily inbox file. Collectors run in parallel, so this
+ * only ever creates-if-missing and appends — a read-then-rewrite would let one
+ * connector overwrite another's section.
  * @param section  Section heading, e.g. "Telegram", "Email", "Meetings", "Twitter"
  * @param content  Pre-formatted markdown content for that section
  */
@@ -25,11 +27,12 @@ export function appendToInbox(section: string, content: string): void {
   const time = new Date().toISOString().slice(11, 16);
   const header = `\n## ${section} (${time} sync)\n\n`;
 
-  if (!existsSync(path)) {
+  try {
     const date = new Date().toISOString().slice(0, 10);
-    writeFileSync(path, `# Inbox — ${date}\n`);
+    writeFileSync(path, `# Inbox — ${date}\n`, { flag: "wx" });
+  } catch (e: any) {
+    if (e.code !== "EEXIST") throw e;
   }
 
-  const existing = readFileSync(path, "utf-8");
-  writeFileSync(path, existing + header + content + "\n");
+  appendFileSync(path, header + content + "\n");
 }

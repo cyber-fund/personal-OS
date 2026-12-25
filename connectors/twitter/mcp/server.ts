@@ -888,6 +888,12 @@ if (process.argv.includes("--collect")) {
     process.exit(1);
   }
 
+  const cooldown = checkSyncCooldown();
+  if (!cooldown.allowed) {
+    console.log(`Twitter: synced recently, next sync in ${cooldown.waitMinutes} min`);
+    process.exit(0);
+  }
+
   try {
     const result = await syncFeed();
     if (result.accounts.length > 0) {
@@ -925,8 +931,8 @@ if (process.argv.includes("--collect")) {
       appendToInbox("Twitter", lines.join("\n"));
     }
   } catch (e: any) {
-    console.log(`Twitter error: ${e.message}`);
-    console.log("0 posts fetched");
+    console.error(`Twitter error: ${e.message}`);
+    process.exit(1);
   }
   process.exit(0);
 }
