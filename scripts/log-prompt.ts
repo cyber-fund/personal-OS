@@ -1,16 +1,16 @@
 #!/usr/bin/env bun
 /**
  * UserPromptSubmit hook — logs every user message to vault sessions folder.
- * Receives user input via stdin.
+ * Claude Code sends a JSON payload on stdin; the text is in its `prompt` field.
  */
 
-import { readFileSync, appendFileSync, mkdirSync, existsSync } from "fs";
+import { appendFileSync, mkdirSync, existsSync } from "fs";
 import { isSetupComplete, resolveVaultPath, formatMMDD, formatYY, formatTime, formatISO } from "../connectors/_shared/vault";
 
-// Read user input from stdin
 let input = "";
 try {
-  input = readFileSync("/dev/stdin", "utf-8").trim();
+  const payload = JSON.parse(await Bun.stdin.text());
+  input = String(payload.prompt ?? "").trim();
 } catch {
   process.exit(0);
 }

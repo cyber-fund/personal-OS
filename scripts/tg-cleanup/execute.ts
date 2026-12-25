@@ -13,7 +13,7 @@
  */
 
 import { TelegramClient, Api, errors } from "telegram";
-import { Plan } from "./shared";
+import type { DeleteMode, Plan } from "./shared";
 import { auditFile, appendJsonl, readJsonl, sleep, buildArchiveNames } from "./shared";
 import { ChatArchive, toArchived } from "./archive";
 
@@ -129,6 +129,19 @@ async function deleteWithFloodRetry(
   }
 }
 
+/**
+ * Deletion is irreversible, so re-check each message against the plan instead
+ * of relying only on the server-side offsetDate / fromUser filters.
+ */
+export function isDeletable(
+  msg: { date: number; out?: boolean },
+  mode: DeleteMode,
+  cutoffEpoch: number
+): boolean {
+  if (mode === "skip" || msg.date >= cutoffEpoch) return false;
+  return mode === "all" || msg.out === true;
+}
+
 async function processChat(
   client: TelegramClient,
   plan: Plan,
@@ -181,6 +194,7 @@ async function processChat(
   for await (const msg of client.iterMessages(entity, params)) {
     if (!msg || (msg as any).pinned) continue;
     if (alreadyDeleted.has(msg.id)) continue;
+    if (!isDeletable(msg, chat.mode, plan.cutoff_epoch)) continue;
     batch.push(msg);
     if (batch.length >= BATCH_SIZE) {
       await flush();
@@ -234,7 +248,7 @@ export async function runApply(
         totals
       ).catch((err) => {
         console.warn(`  ! ${chat.title} failed: ${(err as Error).message}`);
-        return true; // don't wedge the queue on one chat
+        return false; // keep going, but report the run as partial so it gets resumed
       });
       if (!completed) partial = true;
     }

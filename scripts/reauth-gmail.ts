@@ -18,8 +18,8 @@
 import { spawnSync } from "child_process";
 import { getSecretUngated, storeSecret } from "../connectors/_shared/keychain-gate";
 import { WORKSPACE_SCOPES } from "../connectors/gmail/mcp/google";
+import { escapeHtml, LOOPBACK, PORT } from "./server/guard";
 
-const PORT = 3847;
 const REDIRECT_URI = `http://localhost:${PORT}/api/gmail/callback`;
 const CALLBACK_PATH = "/api/gmail/callback";
 
@@ -71,6 +71,7 @@ async function exchangeCode(code: string): Promise<{ refresh_token?: string; sco
 const result = await new Promise<{ ok: boolean; scope?: string }>((resolve) => {
   const server = Bun.serve({
     port: PORT,
+    hostname: LOOPBACK,
     async fetch(req) {
       const url = new URL(req.url);
       if (url.pathname !== CALLBACK_PATH) return new Response("Not found", { status: 404 });
@@ -79,7 +80,7 @@ const result = await new Promise<{ ok: boolean; scope?: string }>((resolve) => {
       if (error) {
         resolve({ ok: false });
         queueMicrotask(() => server.stop());
-        return new Response(htmlPage("#f87171", "Authorization Failed", error), {
+        return new Response(htmlPage("#f87171", "Authorization Failed", escapeHtml(error)), {
           headers: { "Content-Type": "text/html" },
         });
       }
@@ -115,7 +116,7 @@ const result = await new Promise<{ ok: boolean; scope?: string }>((resolve) => {
       } catch (e: any) {
         resolve({ ok: false });
         queueMicrotask(() => server.stop());
-        return new Response(htmlPage("#f87171", "Token Exchange Error", e.message ?? String(e)), {
+        return new Response(htmlPage("#f87171", "Token Exchange Error", escapeHtml(e.message ?? e)), {
           headers: { "Content-Type": "text/html" },
         });
       }

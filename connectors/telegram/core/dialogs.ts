@@ -3,6 +3,7 @@
  */
 
 import { TelegramClient, Api } from "telegram";
+import { returnBigInt } from "telegram/Helpers";
 
 export interface DialogInfo {
   id: string;
@@ -96,7 +97,7 @@ export async function getUnreadDialogs(
 
 /**
  * Fetch the dialog list once (for batch operations like --collect).
- * Returns raw GramJS dialog objects for use with matchDialogFromList.
+ * Returns DialogInfo entries for use with findTrackedDialog.
  */
 export async function getDialogList(client: TelegramClient, limit: number = 200): Promise<DialogInfo[]> {
   const dialogs = await client.getDialogs({ limit });
@@ -109,16 +110,45 @@ export async function getDialogList(client: TelegramClient, limit: number = 200)
 }
 
 /**
- * Match a query against a pre-fetched dialog list (no API call).
+ * Peer IDs come in two forms: "marked" from the dialog list (-100123 for
+ * channels, -123 for basic groups) and bare from resolved entities (123).
  */
-export function matchDialogFromList(dialogs: DialogInfo[], query: string): DialogInfo | null {
-  const searchLower = query.toLowerCase().replace("@", "");
-  for (const d of dialogs) {
-    const titleMatch = d.title.toLowerCase().includes(searchLower);
-    const usernameMatch = d.username?.toLowerCase().includes(searchLower);
-    if (titleMatch || usernameMatch) return d;
+export function barePeerId(id: string): string {
+  return id.replace(/^-(100)?/, "");
+}
+
+/**
+ * Find the dialog a vault file belongs to (no API call). Matches are exact:
+ * a substring match would let "@ann" pick up "Joanna" and store one person's
+ * messages under another.
+ */
+export function findTrackedDialog(
+  dialogs: DialogInfo[],
+  tracked: { peerId: string | null; username: string | null; title: string; type: string }
+): DialogInfo | null {
+  const { peerId, title, type } = tracked;
+  if (peerId) {
+    const byId = dialogs.find((d) => d.type === type && barePeerId(d.id) === barePeerId(peerId));
+    if (byId) return byId;
   }
-  return null;
+  const username = tracked.username?.toLowerCase();
+  if (username) return dialogs.find((d) => d.username?.toLowerCase() === username) ?? null;
+  // Files written before peer IDs were stored only have a title to go on.
+  return peerId ? null : dialogs.find((d) => d.title === title) ?? null;
+}
+
+/** True when the query is the dialog's full @username or display name. */
+export function isExactMatch(dialog: DialogInfo, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return dialog.username?.toLowerCase() === q.replace(/^@/, "") || dialog.title.toLowerCase() === q;
+}
+
+/** Exact matches first; otherwise keep the dialog list's most-recent-first order. */
+export function rankMatches(matches: DialogInfo[], query: string): DialogInfo[] {
+  return [
+    ...matches.filter((d) => isExactMatch(d, query)),
+    ...matches.filter((d) => !isExactMatch(d, query)),
+  ];
 }
 
 export async function searchDialogs(
@@ -164,7 +194,7 @@ export async function searchDialogs(
           type: "private",
           unreadCount: 0,
           lastMessageDate: new Date(),
-          entity: new Api.InputPeerUser({ userId: user.id, accessHash: user.accessHash || BigInt(0) }),
+          entity: new Api.InputPeerUser({ userId: user.id, accessHash: user.accessHash ?? returnBigInt(0) }),
           username: user.username,
         });
       }
@@ -173,7 +203,7 @@ export async function searchDialogs(
     }
   }
 
-  return matches;
+  return rankMatches(matches, query);
 }
 
 function messageToInfo(msg: any): MessageInfo {
@@ -252,12 +282,12 @@ export async function resolveEntity(
       dialogType = "private";
       title = [entity.firstName, entity.lastName].filter(Boolean).join(" ") || entity.username || "Unknown";
       username = entity.username;
-      inputPeer = new Api.InputPeerUser({ userId: entity.id, accessHash: entity.accessHash || BigInt(0) });
+      inputPeer = new Api.InputPeerUser({ userId: entity.id, accessHash: entity.accessHash ?? returnBigInt(0) });
     } else if (entity instanceof Api.Channel) {
       dialogType = entity.megagroup ? "group" : "channel";
       title = entity.title || "Unknown";
       username = entity.username;
-      inputPeer = new Api.InputPeerChannel({ channelId: entity.id, accessHash: entity.accessHash || BigInt(0) });
+      inputPeer = new Api.InputPeerChannel({ channelId: entity.id, accessHash: entity.accessHash ?? returnBigInt(0) });
     } else if (entity instanceof Api.Chat) {
       dialogType = "group";
       title = entity.title || "Unknown";

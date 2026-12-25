@@ -8,7 +8,6 @@
 
 import { Hono } from "hono";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync, symlinkSync, lstatSync } from "fs";
-import { homedir } from "os";
 import { join } from "path";
 import { spawnSync } from "child_process";
 import { TelegramClient, Api } from "telegram";
@@ -20,14 +19,30 @@ import {
   saveConfig,
   isSetupComplete,
   getConfigDir,
+  expandHome,
   type CybosConfig,
 } from "../../connectors/_shared/vault";
 import { storeSecret } from "../../connectors/_shared/keychain-gate";
+import { mergeConnectorsConfig, type ConnectorsConfig } from "./connectors-config";
+import { escapeHtml, isLocalRequest, LOOPBACK, PORT } from "./guard";
 
 const app = new Hono();
-const PORT = 3847;
 const CONFIG_DIR = getConfigDir();
+const CONNECTORS_PATH = join(CONFIG_DIR, "connectors.json");
 const PROJECT_ROOT = join(import.meta.dir, "../..");
+
+function getConnectorsConfig(): ConnectorsConfig | null {
+  try {
+    return JSON.parse(readFileSync(CONNECTORS_PATH, "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
+app.use("*", async (c, next) => {
+  if (!isLocalRequest(c.req.raw.headers)) return c.text("Forbidden", 403);
+  await next();
+});
 
 // --- API Routes ---
 
@@ -36,6 +51,7 @@ app.get("/api/status", (c) => {
   return c.json({
     setup_complete: isSetupComplete(),
     config: getConfig(),
+    connectors: getConnectorsConfig()?.custom_connectors ?? {},
   });
 });
 
@@ -57,12 +73,20 @@ app.get("/api/pick-folder", (c) => {
 // Save vault path
 app.post("/api/vault", async (c) => {
   const { vault_path } = await c.req.json();
-  const vaultPath = (vault_path || "~/personal-OS-vault").replace("~", homedir());
+  const vaultPath = expandHome(vault_path || "~/personal-OS-vault");
+
+  // Re-running the wizard with the same vault keeps the finished setup intact,
+  // even if it is closed halfway
+  const saved = getConfig();
+  const sameVault = saved?.vault?.path === vaultPath;
 
   const config: CybosConfig = {
     version: "1.0.0",
-    vault: { path: vaultPath, created: new Date().toISOString().slice(0, 10) },
-    setup_complete: false,
+    vault: {
+      path: vaultPath,
+      created: sameVault ? saved!.vault.created : new Date().toISOString().slice(0, 10),
+    },
+    setup_complete: sameVault && saved!.setup_complete,
   };
 
   saveConfig(config);
@@ -198,7 +222,7 @@ app.get("/api/gmail/callback", async (c) => {
     const error = c.req.query("error");
 
     if (error) {
-      return c.html(`<html><body style="background:#0a0a0a;color:#f87171;font-family:system-ui;padding:40px"><h2>Gmail Authorization Failed</h2><p>${error}</p><p>Close this tab and try again.</p></body></html>`);
+      return c.html(`<html><body style="background:#0a0a0a;color:#f87171;font-family:system-ui;padding:40px"><h2>Gmail Authorization Failed</h2><p>${escapeHtml(error)}</p><p>Close this tab and try again.</p></body></html>`);
     }
 
     if (!code) {
@@ -228,7 +252,7 @@ app.get("/api/gmail/callback", async (c) => {
 
     if (!tokenRes.ok) {
       const err = await tokenRes.text().catch(() => "");
-      return c.html(`<html><body style="background:#0a0a0a;color:#f87171;font-family:system-ui;padding:40px"><h2>Token Exchange Failed</h2><pre>${err}</pre></body></html>`);
+      return c.html(`<html><body style="background:#0a0a0a;color:#f87171;font-family:system-ui;padding:40px"><h2>Token Exchange Failed</h2><pre>${escapeHtml(err)}</pre></body></html>`);
     }
 
     const tokens = await tokenRes.json() as { refresh_token?: string; access_token: string };
@@ -241,16 +265,15 @@ app.get("/api/gmail/callback", async (c) => {
     return c.html(`<html><body style="background:#0a0a0a;color:#4ade80;font-family:system-ui;padding:40px;text-align:center"><h2>Gmail Connected</h2><p>Refresh token saved to Keychain. You can close this tab and return to the setup wizard.</p><script>window.opener && window.opener.postMessage({type:'gmail-auth-done'}, '*')</script></body></html>`);
   } catch (e: any) {
     console.error("Gmail callback error:", e);
-    return c.html(`<html><body style="background:#0a0a0a;color:#f87171;font-family:system-ui;padding:40px"><h2>Gmail Authorization Error</h2><pre>${e.message || e}</pre><p>Check the server console for details.</p></body></html>`);
+    return c.html(`<html><body style="background:#0a0a0a;color:#f87171;font-family:system-ui;padding:40px"><h2>Gmail Authorization Error</h2><pre>${escapeHtml(e.message || e)}</pre><p>Check the server console for details.</p></body></html>`);
   }
 });
 
 // Save connectors config + Twitter accounts
 app.post("/api/connectors", async (c) => {
-  const body = await c.req.json();
-  const connectorsPath = join(CONFIG_DIR, "connectors.json");
+  const merged = mergeConnectorsConfig(getConnectorsConfig(), await c.req.json());
   mkdirSync(CONFIG_DIR, { recursive: true });
-  writeFileSync(connectorsPath, JSON.stringify(body, null, 2));
+  writeFileSync(CONNECTORS_PATH, JSON.stringify(merged, null, 2));
 
   // Initialize empty twitter-accounts.json if missing (accounts are auto-discovered on sync)
   const twAccountsPath = join(CONFIG_DIR, "twitter-accounts.json");
@@ -322,7 +345,7 @@ app.get("/", (c) => {
 // --- Start ---
 
 console.log(`personal-OS server running at http://localhost:${PORT}`);
-export default { port: PORT, fetch: app.fetch };
+export default { port: PORT, hostname: LOOPBACK, fetch: app.fetch };
 
 // --- Inline HTML (minimal UI, no build step) ---
 
@@ -404,7 +427,7 @@ const SETUP_HTML = `<!DOCTYPE html>
       <h2>Custom Connectors</h2>
       <p style="color:#888; margin-bottom:12px">These require API keys or local setup</p>
       <div class="hint" style="border-left-color:#4ade80">
-        <strong>All connectors are optional.</strong> Set up only the ones you need now — leave the rest blank and click Next. You can add any of them later by re-running setup (<code>/exit</code>, then start a new session, or run <code>bun scripts/server/index.ts</code> and open <code>/setup</code>). Nothing here is required to finish setup.
+        <strong>All connectors are optional.</strong> Set up only the ones you need now — leave the rest blank and click Next. You can add any of them later: run <code>bun scripts/server/index.ts</code> and open <code>http://localhost:3847/setup</code>. Connectors you leave blank stay as they are. Nothing here is required to finish setup.
       </div>
 
       <h3 style="margin-top:16px; color:#fff">Telegram</h3>
@@ -529,6 +552,19 @@ const SETUP_HTML = `<!DOCTYPE html>
 <script>
   let currentStep = 1;
   let tgAuthRequired = false;
+  let savedConnectors = {};
+
+  // Re-running setup: start from the saved vault and connectors, not the defaults
+  fetch('/api/status').then(r => r.json()).then(status => {
+    if (status.config?.vault?.path) document.getElementById('vault_path').value = status.config.vault.path;
+    savedConnectors = status.connectors || {};
+  }).catch(() => {});
+
+  function escapeHtml(value) {
+    const el = document.createElement('div');
+    el.textContent = value;
+    return el.innerHTML;
+  }
 
   function nextStep(n) {
     document.getElementById('step-' + currentStep).classList.remove('active');
@@ -787,15 +823,16 @@ const SETUP_HTML = `<!DOCTYPE html>
 
   function showReview() {
     const vault = document.getElementById('vault_path').value;
-    const tg = document.getElementById('tg_api_id').value ? 'Configured' : 'Skipped';
-    const gmail = gmailAuthorized ? 'Authorized (Gmail + Calendar + Docs/Sheets/Slides)' : (document.getElementById('gmail_client_id').value ? 'Credentials set (not authorized)' : 'Not configured');
-    const tw = (document.getElementById('twitter_auth_token').value && document.getElementById('twitter_ct0').value) ? 'Cookies set' : 'Not configured';
-    const granola = document.getElementById('granola_api_key').value ? 'API key set' : 'Not configured';
-    const slack = document.getElementById('slack_user_token').value ? 'User token set' : 'Not configured';
-    const asana = document.getElementById('asana_token').value ? 'Token set' : 'Not configured';
+    const blank = name => savedConnectors[name]?.enabled ? 'Already set up (unchanged)' : 'Not configured';
+    const tg = document.getElementById('tg_api_id').value ? 'Configured' : blank('telegram');
+    const gmail = gmailAuthorized ? 'Authorized (Gmail + Calendar + Docs/Sheets/Slides)' : (document.getElementById('gmail_client_id').value ? 'Credentials set (not authorized)' : blank('gmail'));
+    const tw = (document.getElementById('twitter_auth_token').value && document.getElementById('twitter_ct0').value) ? 'Cookies set' : blank('twitter');
+    const granola = document.getElementById('granola_api_key').value ? 'API key set' : blank('granola');
+    const slack = document.getElementById('slack_user_token').value ? 'User token set' : blank('slack');
+    const asana = document.getElementById('asana_token').value ? 'Token set' : blank('asana');
 
     document.getElementById('review-summary').innerHTML =
-      '<p><strong>Vault:</strong> ' + vault + '</p>' +
+      '<p><strong>Vault:</strong> ' + escapeHtml(vault) + '</p>' +
       '<p><strong>Telegram:</strong> ' + tg + '</p>' +
       '<p><strong>Google:</strong> ' + gmail + '</p>' +
       '<p><strong>Twitter:</strong> ' + tw + '</p>' +

@@ -216,6 +216,8 @@ connector later):
   the user this is **unstable**: it depends on Granola's internal, undocumented file format and
   **may break on a Granola update and require a fix**. Persist the choice as
   `custom_connectors.granola.mode` (`"api"` | `"scrape"`) in `~/.cyboslite/connectors.json`.
+  The wizard leaves Granola disabled when no key is entered, so for scrape mode also set
+  `custom_connectors.granola.enabled` to `true` and run `bun scripts/generate-mcp-config.ts`.
   If unset, the connector infers: API key present → api, otherwise scrape.
 
 **Google Workspace — scope re-auth:**
@@ -225,9 +227,10 @@ connector later):
   Docs/Sheets/Slides + `calendar.events`. Event creation is a write — the agent must confirm
   details with the user before calling `create_calendar_event` (no invites are emailed).
 
-**Slack:** needs a bot token (`SLACK_BOT_TOKEN`, `xoxb-…`) in Keychain (`cybos.slack`) for
-reading channels/threads and posting. `search_messages` additionally needs a user token
-(`SLACK_USER_TOKEN`, `xoxp-…`). Posting is a write — confirm text + destination first.
+**Slack:** needs a user token (`SLACK_USER_TOKEN`, `xoxp-…`) in Keychain (`cybos.slack`); this is
+what the wizard asks for, and `search_messages` requires it. A bot token (`SLACK_BOT_TOKEN`,
+`xoxb-…`) also works for reading and posting in channels the bot was invited to. Posting is a
+write — confirm text + destination first.
 
 ---
 

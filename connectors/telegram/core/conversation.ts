@@ -11,7 +11,7 @@ import {
   formatISO,
 } from "../../_shared/vault";
 import { appendToInbox } from "../../shared/inbox";
-import type { DialogInfo, MessageInfo } from "./dialogs";
+import { barePeerId, type DialogInfo, type MessageInfo } from "./dialogs";
 
 export interface TrackedConversation {
   slug: string;
@@ -32,9 +32,28 @@ interface ConversationMetadata {
   peerId: string | null;
 }
 
+/**
+ * File name (without .md) for a dialog. Falls back to the peer ID when the name
+ * has no Latin/Cyrillic characters (e.g. "张伟", "🔥"), and appends it when the
+ * name is already taken by a different chat, so two chats never share a file.
+ */
 export function getEntitySlug(dialog: DialogInfo): string {
-  if (dialog.username) return nameToSlug(dialog.username);
-  return nameToSlug(dialog.title);
+  const id = barePeerId(dialog.id);
+  const slug = nameToSlug(dialog.username || dialog.title);
+  if (!slug) return `chat-${id}`;
+
+  const ownerId = readMetadata(slug)?.peerId;
+  return ownerId && barePeerId(ownerId) !== id ? `${slug}-${id}` : slug;
+}
+
+function readMetadata(slug: string): ConversationMetadata | null {
+  const path = getFilePath(slug);
+  return existsSync(path) ? parseMetadata(readFileSync(path, "utf-8")) : null;
+}
+
+/** ID of the newest message already saved for this dialog (0 if none). */
+export function getLastSavedMessageId(dialog: DialogInfo): number {
+  return readMetadata(getEntitySlug(dialog))?.lastMessageId ?? 0;
 }
 
 /**

@@ -192,15 +192,23 @@ async function listProjects(
   workspaceGid: string,
   nameFilter?: string,
 ): Promise<{ gid: string; name: string }[]> {
-  const r = await asanaFetch("/projects", {
-    query: {
+  // Asana returns at most 100 per page; fetch them all so nameFilter can find
+  // projects beyond the first page.
+  const all: { gid: string; name: string }[] = [];
+  let offset: string | undefined;
+  for (let i = 0; i < 50; i++) {
+    const query: Record<string, string> = {
       workspace: workspaceGid,
       archived: "false",
       opt_fields: "gid,name",
       limit: "100",
-    },
-  });
-  const all = r.data as { gid: string; name: string }[];
+    };
+    if (offset) query.offset = offset;
+    const r = await asanaFetch("/projects", { query });
+    all.push(...r.data);
+    offset = r.next_page?.offset;
+    if (!offset) break;
+  }
   if (!nameFilter) return all;
   const needle = nameFilter.trim().toLowerCase();
   return all.filter((p) => p.name.toLowerCase().includes(needle));
